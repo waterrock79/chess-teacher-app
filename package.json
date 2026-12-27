@@ -1,0 +1,25 @@
+{
+  "name": "chess-coach",
+  "version": "1.0.0",
+  "description": "오프라인 체스 코치 PWA",
+  "scripts": {
+    "prepare": "node scripts/prepare.mjs",
+    "dev": "node scripts/prepare.mjs && vite --host",
+    "build": "node scripts/prepare.mjs && vite build",
+    "start": "vite preview --host --port 4173"
+  },
+  "author": "",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "chessground": "^9.2.1",
+    "stockfish": "^19.0.2"
+  },
+  "devDependencies": {
+    "chess-openings": "^0.1.1",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "private": true
+}
