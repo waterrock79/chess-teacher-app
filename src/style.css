@@ -263,7 +263,8 @@ kbd { display: inline-block; margin-left: 6px; font: 700 10px/1.4 ui-monospace, 
   /* 대국 중/종료: 패널은 스크롤하지 않고 한 화면에 — 남는 높이는 기보만 차지(기보 안에서만 스크롤) */
   .panel.mode-playing, .panel.mode-over { overflow: hidden; }
   .panel.mode-playing > .movelist, .panel.mode-over > .movelist { flex: 1 1 0 !important; min-height: 0; max-height: none; padding: 2px 0; }
-  .panel.mode-playing > .coach:not(.bad) { margin: 6px 8px; padding: 8px 10px; gap: 8px; font-size: 13px; }
+  /* 안내 줄은 버튼 아래에 둔다: 안내가 생기거나 사라져도 힌트 버튼 자리가 움직이지 않는다 */
+  .panel.mode-playing > .coach:not(.bad) { order: 1; margin: 6px 8px; padding: 8px 10px; gap: 8px; font-size: 13px; }
   .panel.mode-playing > .coach:not(.bad) p { line-height: 1.4; }
   .panel.mode-playing > .coach:not(.bad) .coach-ava { font-size: 22px; } .panel.mode-playing > .coach:not(.bad) .coach-ava img { width: 32px; height: 32px; }
   .panel.mode-playing > .controls { padding: 2px 8px 6px; gap: 5px; }
