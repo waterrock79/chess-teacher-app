@@ -98,9 +98,10 @@ function paint(fen, sc, done) {
     const bg = hl.includes(s) ? (sc.rep ? (dark ? '#ffd9a8' : '#ffe8c9') : dark ? '#b9e6fb' : '#d3f1ff') : dark ? 'var(--dark)' : 'var(--light)';
     h += `<div class="rv-sq" style="${at([x, y])};background:${bg}">${x ? '' : `<span class="r">${s[1]}</span>`}${y < 7 ? '' : `<span class="f">${s[0]}</span>`}</div>`;
   }
-  if (done && sc.mate) h += `<div class="rv-sq rv-check" style="${at(xy(sc.mate.king))}"></div>`;
+  const pos = new Chess(fen);
+  if (done && pos.inCheck()) h += `<div class="rv-sq rv-check" style="${at(xy(pos.findPiece({ type: 'k', color: pos.turn() })[0]))}"></div>`;
   if (sc.ring) h += `<div class="rv-ring" style="${at(xy(sc.ring))}"></div>`;
-  for (const row of new Chess(fen).board()) for (const p of row) {
+  for (const row of pos.board()) for (const p of row) {
     if (!p) continue;
     const q = xy(p.square);
     h += `<div class="rv-pc ${p.type === 'p' ? 'pawn' : ''} ${done && sc.mate?.king === p.square ? 'fallen' : ''}" data-s="${p.square}" style="${at(q)};z-index:${10 + q[1]}"><div class="sh"></div><div class="sz">${art(p.type, p.color)}</div></div>`;

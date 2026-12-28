@@ -44,12 +44,15 @@ async function foeMove(g, fen) {
 const clampElo = (elo) => Math.min(HUMAN_RANGE[1], Math.max(HUMAN_RANGE[0], elo));
 const DEPTHS = { fast: 11, normal: 13, deep: 16 };
 const cache = new Map();
-function analyze(fen) {
+const depthNow = () => DEPTHS[settings.strength] || 13;
+const cacheKey = (fen, past) => `${depthNow()}|${fen}|${past?.moves.join(' ') ?? ''}`;
+/** past: 같은 판이 되풀이된 대국에서만 넘기는 수순 (pastOf) */
+function analyze(fen, past = null) {
   engines();
-  const depth = DEPTHS[settings.strength] || 13;
-  const key = depth + '|' + fen;
+  const depth = depthNow();
+  const key = cacheKey(fen, past);
   if (!cache.has(key)) {
-    const p = coachEngine.analyze(fen, { depth, multipv: 1 });
+    const p = coachEngine.analyze(fen, { depth, multipv: 1, past });
     p.then((r) => {
       // 다른 요청 때문에 중간에 멈춘 얕은 결과는 캐시하지 않음
       if ((r.lines[0]?.depth ?? 0) < depth && !new Chess(fen).isGameOver()) cache.delete(key);
@@ -104,6 +107,17 @@ function chessAt(g, ply = g.moves.length) {
   const c = new Chess(g.startFen);
   for (const m of g.moves.slice(0, ply)) c.move(m.san);
   return c;
+}
+// 같은 판이 몇 번 나왔는지는 판 하나(fen)만 봐서는 알 수 없다. 3회 반복은 반드시 수순으로 따진다 (chessAt)
+/** 폰을 옮기거나 잡은 뒤로 지금까지 나온 판들 */
+function recentEpds(g, ply = g.moves.length) {
+  const fs = fens(g);
+  return fs.slice(Math.max(0, ply - Number(fs[ply].split(' ')[4])), ply + 1).map(epd);
+}
+/** 되풀이된 판이 있으면 엔진에 넘길 수순. 없으면 null (엔진 결과를 그대로 나눠 쓴다) */
+function pastOf(g, ply = g.moves.length) {
+  const seen = recentEpds(g, ply);
+  return new Set(seen).size === seen.length ? null : { start: g.startFen, moves: g.moves.slice(0, ply).map((m) => m.uci) };
 }
 const liveFen = () => fens(S.game).at(-1);
 const shownPly = () => (S.viewPly == null ? S.game.moves.length : S.viewPly);
@@ -271,11 +285,22 @@ async function onUserDrop(orig, dest) {
   if (paused?.bestUci.slice(0, 4) === orig + dest) return playInstead(paused.bestUci);
   const chess = new Chess(paused ? paused.fenBefore : liveFen());
   const piece = chess.get(orig);
+  if (piece?.type === 'k' && cg.state.stats.dragged && Math.abs(orig.charCodeAt(0) - dest.charCodeAt(0)) === 2) slideRook(orig, dest);
   let promo;
   if (piece?.type === 'p' && (dest[1] === '8' || dest[1] === '1')) promo = await askPromotion(piece.color, dest);
   const uci = orig + dest + (promo || '');
   if (paused) return S.paused === paused && playInstead(uci);
   playUserMove(uci);
+}
+
+// 왕을 손으로 끌어 캐슬링하면 판이 룩을 바로 옮겨 버린다. 룩을 제자리에 돌려놓고 움직임을 보여준다
+function slideRook(orig, dest) {
+  const right = dest > orig, from = (right ? 'h' : 'a') + orig[1], to = (right ? 'f' : 'd') + orig[1];
+  const rook = cg.state.pieces.get(to);
+  if (still || rook?.role !== 'rook') return;
+  cg.state.pieces.delete(to); cg.state.pieces.set(from, rook);
+  cg.state.dom.redrawNow();
+  cg.setPieces(new Map([[from, undefined], [to, rook]]));
 }
 
 function pushMove(uci) {
@@ -289,13 +314,13 @@ function pushMove(uci) {
   const dropped = mv.color === g.userColor && cg.state.stats.dragged;
   // 체크메이트는 전용 효과음이 따로 나므로 여기서는 체크 소리를 뺀다
   moveSound(mv.san.replace('#', ''), settings, dropped ? 0 : Math.max(0, MOVE_MS - 20) / 1000);
-  return { rec, chess: c };
+  return { rec, chess: chessAt(g) };
 }
 
 async function playUserMove(uci) {
   const g = S.game;
   const token = S.token;
-  S.hint = 0; S.hintMove = null;
+  S.hint = 0; S.hintMove = S.hintPick = null;
   const fenBefore = liveFen();
   const { rec, chess } = pushMove(uci);
   saveCurrent();
@@ -307,10 +332,10 @@ async function playUserMove(uci) {
     render();
     const before = await S.pre;
     if (token !== S.token) return;
-    const after = chess.isGameOver() ? null : await analyze(rec.fen);
+    const after = chess.isGameOver() ? null : await analyze(rec.fen, pastOf(g));
     if (token !== S.token) return;
     const isBook = !!(openings && openings[epd(rec.fen)]);
-    const rv = review({ fenBefore, uci: rec.uci, before, after, isBook });
+    const rv = review({ fenBefore, uci: rec.uci, before, after, isBook, drawn: chess.isThreefoldRepetition() });
     rv.fenBefore = fenBefore;
     rec.rv = slimRv(rv);
     S.analyzing = false;
@@ -343,7 +368,7 @@ async function botTurn() {
   S.thinking = true;
   render();
   const fen = liveFen();
-  const [uci] = await Promise.all([foeMove(g, fen), new Promise((r) => setTimeout(r, 350))]);
+  const [uci] = await Promise.all([foeMove(g, fen), new Promise((r) => setTimeout(r, Math.max(350, MOVE_MS + 60)))]);
   if (token !== S.token || S.game !== g) return;
   S.thinking = false;
   const { chess } = pushMove(uci);
@@ -353,9 +378,9 @@ async function botTurn() {
 }
 
 function userTurn() {
-  S.hint = 0; S.hintMove = null;
+  S.hint = 0; S.hintMove = S.hintPick = null;
   // 내 차례가 되면 바로 분석을 시작 (힌트·코칭에 사용)
-  S.pre = analyze(liveFen());
+  S.pre = analyze(liveFen(), pastOf(S.game));
   render();
   armHintTip();
 }
@@ -430,7 +455,7 @@ function playInstead(uci) {
 function continueAnyway(msg = null) {
   S.paused = null;
   S.coachMsg = msg;
-  const chess = new Chess(liveFen());
+  const chess = chessAt(S.game);
   saveCurrent();
   render();
   if (chess.isGameOver()) return endGame();
@@ -468,16 +493,34 @@ function undo() {
   userTurn();
 }
 
+/** 힌트로 보여줄 수. 이미 나온 판으로 되돌아가는 수면, 거의 같은 값의 다른 수를 찾아 앞으로 나아가게 한다 */
+async function pickHint(g, pre) {
+  const r = await pre;
+  if (!r?.bestmove) return null;
+  const fen = fens(g).at(-1), seen = recentEpds(g);
+  const times = (m) => { const e = epd(m.after); return seen.filter((x) => x === e).length; };
+  const all = new Chess(fen).moves({ verbose: true }).map((m) => ({ uci: m.from + m.to + (m.promotion || ''), n: times(m) }));
+  const n = all.find((m) => m.uci === r.bestmove)?.n ?? 0;
+  const fresh = all.filter((m) => !m.n).map((m) => m.uci);
+  if (n && fresh.length && !(r.lines[0]?.mate > 0)) {
+    const alt = await coachEngine.analyze(fen, { depth: depthNow(), past: pastOf(g), only: fresh });
+    if (alt.lines[0] && winPct(r.lines[0]) - winPct(alt.lines[0]) < 4) return { uci: alt.bestmove };
+  }
+  return { uci: r.bestmove, draw: n >= 2 };
+}
+
 async function hint() {
   if (S.mode !== 'playing' || !isUserTurn() || S.paused || S.viewPly != null) return;
   clearTimeout(tipTimer);
-  const r = await S.pre;
-  if (!r?.bestmove) return;
-  S.hintMove = r.bestmove;
+  const g = S.game, n = g.moves.length, pick = S.hintPick ??= pickHint(g, S.pre);
+  const r = await pick;
+  if (!r || S.game !== g || S.mode !== 'playing' || S.hintPick !== pick || g.moves.length !== n || S.viewPly != null) return;   // 찾는 동안 수를 두었다
+  S.hintMove = r.uci;
   S.hint = Math.min(2, S.hint + 1);
   if (S.hint === 1) S.game.hints++;
-  const piece = new Chess(liveFen()).get(r.bestmove.slice(0, 2));
-  S.coachMsg = { kind: 'hint', text: S.hint === 1 ? `${r.bestmove.slice(0, 2)}의 ${josa(PIECE_KO[piece.type], '을', '를')} 움직여 보세요. (한 번 더 누르면 정답)` : `정답: ${r.bestmove.slice(0, 2)} → ${r.bestmove.slice(2, 4)}` };
+  const piece = new Chess(liveFen()).get(r.uci.slice(0, 2));
+  const draw = r.draw ? ' 같은 판이 세 번째라 무승부가 되지만, 지금은 이게 가장 좋아요.' : '';
+  S.coachMsg = { kind: 'hint', text: (S.hint === 1 ? `${r.uci.slice(0, 2)}의 ${josa(PIECE_KO[piece.type], '을', '를')} 움직여 보세요. (한 번 더 누르면 정답)` : `정답: ${r.uci.slice(0, 2)} → ${r.uci.slice(2, 4)}`) + draw };
   render();
 }
 
@@ -492,7 +535,7 @@ function resign() {
 
 function endGame() {
   const g = S.game;
-  const c = new Chess(liveFen());
+  const c = chessAt(g);
   if (c.isCheckmate()) {
     const winner = c.turn() === 'w' ? 'b' : 'w';
     g.result = winner === 'w' ? '1-0' : '0-1';
@@ -569,9 +612,10 @@ async function startReview(g) {
   S.rev = { progress: 0, total: fs.length, moves: [], done: false };
   render();
   const results = [];
+  const repeated = chessAt(g).isThreefoldRepetition();   // 마지막 수로 3회 반복 무승부
   for (let i = 0; i < fs.length; i++) {
-    const c = new Chess(fs[i]);
-    results.push(c.isGameOver() ? null : await analyze(fs[i]));
+    const over = new Chess(fs[i]).isGameOver() || (repeated && i === fs.length - 1);
+    results.push(over ? null : await analyze(fs[i], pastOf(g, i)));
     if (token !== S.token) return;
     S.rev.progress = i + 1;
     renderReview();
@@ -581,7 +625,7 @@ async function startReview(g) {
   S.rev.moves = g.moves.map((m, i) => {
     const isBook = inBook && !!(openings && openings[epd(m.fen)]);
     if (!isBook) inBook = false;
-    const rv = review({ fenBefore: fs[i], uci: m.uci, before: results[i], after: results[i + 1], isBook });
+    const rv = review({ fenBefore: fs[i], uci: m.uci, before: results[i], after: results[i + 1], isBook, drawn: repeated && i === g.moves.length - 1 });
     acc[m.color].push(moveAccuracy(rv.drop));
     return rv;   // 쉬운 설명에 까닭(why)과 두기 전후의 판이 필요하다
   });
@@ -620,7 +664,7 @@ function renderEvalBar() {
   if (S.game) {
     const f = S.paused ? S.paused.fenAfter : fens(S.game)[shownPly()];
     if (lastEval.fen !== f) {
-      const key = (DEPTHS[settings.strength] || 13) + '|' + f;
+      const key = cacheKey(f, pastOf(S.game, shownPly()));
       if (cache.has(key)) cache.get(key).then((r) => { if (lastEval.fen !== f) updateEvalFrom(f, r); });
     }
   }
@@ -1067,8 +1111,7 @@ function resumeGame() {
   current = null;
   store.clearCurrent();
   saveCurrent();
-  const c = new Chess(liveFen());
-  if (c.isGameOver()) return endGame();
+  if (chessAt(cur).isGameOver()) return endGame();
   if (isUserTurn()) userTurn(); else { render(); botTurn(); }
 }
 

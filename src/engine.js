@@ -60,11 +60,11 @@ export class Engine {
   stop() { if (this.current) this.send('stop'); }
 
   /**
-   * 포지션 분석.
+   * 포지션 분석. past: { start, moves } 여기까지 온 수순 (같은 판이 되풀이되는지 엔진이 알게 한다), only: 이 수들 중에서만 고른다
    * @returns {Promise<{bestmove:string, lines:{multipv:number, depth:number, cp?:number, mate?:number, pv:string[]}[]}>}
    * cp / mate 는 "두는 쪽" 관점.
    */
-  analyze(fen, { depth = 14, movetime = null, multipv = 1, newGame = false } = {}) {
+  analyze(fen, { depth = 14, movetime = null, multipv = 1, newGame = false, past = null, only = null } = {}) {
     const run = async () => {
       await this.ready;
       if (newGame) { this.send('ucinewgame'); await this.isReady(); }
@@ -89,8 +89,8 @@ export class Engine {
         };
         this.listeners.add(fn);
         this.current = true;
-        this.send(`position fen ${fen}`);
-        this.send(`go ${movetime ? `movetime ${movetime}` : ''} ${depth ? `depth ${depth}` : ''}`.trim());
+        this.send(past ? `position fen ${past.start} moves ${past.moves.join(' ')}` : `position fen ${fen}`);
+        this.send(`go ${movetime ? `movetime ${movetime}` : ''} ${depth ? `depth ${depth}` : ''}${only ? ` searchmoves ${only.join(' ')}` : ''}`.trim());
       });
       this.current = null;
       return result;

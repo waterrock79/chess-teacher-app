@@ -159,8 +159,9 @@ const sqName = (p) => `${p.square}의 ${PIECE_KO[p.type]}`;
  * @param before 두기 전 포지션의 엔진 결과(두는 쪽 = 나)
  * @param after  둔 후 포지션의 엔진 결과(두는 쪽 = 상대)
  * @param isBook 오프닝 이론수인지
+ * @param drawn  이 수로 같은 판이 세 번째 나와 무승부가 됐는지 (판 하나만 봐서는 알 수 없다)
  */
-export function review({ fenBefore, uci, before, after, isBook = false }) {
+export function review({ fenBefore, uci, before, after, isBook = false, drawn = false }) {
   const me = fenBefore.split(' ')[1];
   const opp = me === 'w' ? 'b' : 'w';
   const best = before.lines[0];
@@ -169,13 +170,13 @@ export function review({ fenBefore, uci, before, after, isBook = false }) {
   const chess = new Chess(fenBefore);
   const played = chess.move(uciObj(uci));
   const fenAfter = chess.fen();
-  const gameOver = chess.isGameOver();
+  const gameOver = drawn || chess.isGameOver();
   let sAfter;
   if (chess.isCheckmate()) sAfter = { mate: 1 };
   else if (gameOver) sAfter = { cp: 0 };
   else sAfter = povScore(after?.lines[0], opp, me);
   const isBest = uci === bestUci;
-  if (isBest) sAfter = sBefore.mate != null || sAfter.mate != null ? sAfter : { cp: Math.max(sAfter.cp, sBefore.cp) };
+  if (isBest && !drawn) sAfter = sBefore.mate != null || sAfter.mate != null ? sAfter : { cp: Math.max(sAfter.cp, sBefore.cp) };
   const drop = Math.max(0, winPct(sBefore) - winPct(sAfter));
   const cls = classify({ drop, isBest, isBook });
 
@@ -189,6 +190,12 @@ export function review({ fenBefore, uci, before, after, isBook = false }) {
     fenBefore, fenAfter,
   };
   if (!['inaccuracy', 'mistake', 'blunder'].includes(cls)) return res;
+  if (drawn) {
+    res.reasons = ['같은 판이 세 번째 나와 무승부가 됩니다. 이기고 있을 때는 같은 수를 되풀이하지 말고 다른 수를 찾아야 합니다.',
+      `평가: ${fmtScore(sBefore)}(${evalWord(sBefore)}) → 무승부 · 내 기준`];
+    res.why = { kind: null, after: [] };
+    return res;
+  }
   Object.assign(res, explain({ fenBefore, fenAfter, played, me, opp, before, after, sBefore, sAfter, bestUci, bestSan }));
   return res;
 }
