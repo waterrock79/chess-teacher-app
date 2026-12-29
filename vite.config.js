@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+// `--mode android`: Play 스토어용. 파일이 모두 앱 안에 있어 서비스 워커를 빼고 따로 빌드한다
+export default defineConfig(({ mode }) => ({
   base: './',
-  build: { target: 'es2020' },
+  build: { target: 'es2020', outDir: mode === 'android' ? 'dist-android' : 'dist' },
   plugins: [
     VitePWA({
+      disable: mode === 'android',
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'engine/*', 'openings.json'],
       manifest: {
@@ -31,4 +33,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

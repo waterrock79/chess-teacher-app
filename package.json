@@ -6,17 +6,22 @@
     "prepare": "node scripts/prepare.mjs",
     "dev": "node scripts/prepare.mjs && vite --host",
     "build": "node scripts/prepare.mjs && vite build",
+    "build:android": "node scripts/prepare.mjs && vite build --mode android && cap sync android",
     "start": "vite preview --host --port 4173"
   },
   "author": "",
   "license": "AGPL-3.0-only",
   "type": "module",
   "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/share": "^8.0.4",
     "chess.js": "^1.4.0",
     "chessground": "^9.2.1",
     "stockfish": "^19.0.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "chess-openings": "^0.1.1",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0"

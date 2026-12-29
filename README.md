@@ -32,10 +32,6 @@ npm run start      # http://localhost:4173
 ```
 
 ## 휴대폰에 설치
-가장 쉬운 방법: 휴대폰 크롬에서 https://waterrock79.github.io/chess-teacher-app/ 을 열고 메뉴 ⋮ → **홈 화면에 추가**(설치). 처음에 64MB쯤 받으므로 와이파이를 권합니다.
-
-아래는 직접 빌드해 설치하는 방법입니다.
-
 PWA를 **오프라인으로 동작하게** 설치하려면 브라우저가 HTTPS(또는 localhost) 주소를 요구합니다.
 같은 와이파이의 PC 주소(`http://192.168.x.x:4173`)로 접속하면 화면은 열리지만 오프라인 설치가 되지 않으므로 아래 중 하나를 사용하세요.
 
@@ -45,6 +41,16 @@ PWA를 **오프라인으로 동작하게** 설치하려면 브라우저가 HTTPS
   `http://PC의IP:4173` 을 입력·활성화 후 재시작 → 접속 → **앱 설치**.
 - **아이폰 / 간편한 방법**: `dist` 폴더를 HTTPS 정적 호스팅(GitHub Pages, Netlify 등)에 한 번 올리고
   사파리로 접속 → 공유 → **홈 화면에 추가**. 설치 후에는 오프라인으로 동작합니다.
+
+## 안드로이드 앱 빌드 (Capacitor)
+JDK 21과 Android SDK 36이 필요합니다.
+```
+npm install
+npm run build:android          # dist-android 빌드 후 android/ 로 복사
+cd android
+./gradlew bundleRelease        # app/build/outputs/bundle/release/app-release.aab
+```
+서명하려면 `android/key.properties`에 `storeFile`, `storePassword`, `keyAlias`, `keyPassword`를 적습니다. 이 파일과 키는 저장소에 올리지 않습니다. 없으면 서명되지 않은 파일이 만들어집니다.
 
 ## 구조
 | 파일 | 역할 |

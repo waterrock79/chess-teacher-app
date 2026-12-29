@@ -11,3 +11,6 @@ backup/
 
 # 옛 사본
 chess-coach/
+
+# Play 스토어 앱 빌드 결과
+dist-android/

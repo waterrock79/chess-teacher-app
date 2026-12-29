@@ -1,0 +1,8 @@
+{
+  "appId": "com.chessteacher.app",
+  "appName": "체스티처",
+  "webDir": "dist-android",
+  "backgroundColor": "#ffffff",
+  "android": { "allowMixedContent": false },
+  "plugins": { "SystemBars": { "insetsHandling": "disable", "style": "LIGHT" } }
+}

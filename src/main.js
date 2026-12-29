@@ -3,6 +3,8 @@ import 'chessground/assets/chessground.base.css';
 import './style.css';
 import './review.css';
 import { Chess } from 'chess.js';
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
 import { Engine } from './engine.js';
 import { HUMANS, HUMAN_RANGE, opponent, botMove } from './bots.js';
 import { Maia } from './maia.js';
@@ -1081,6 +1083,8 @@ function showView(v) {
 }
 
 function downloadPgn(g) {
+  // 안드로이드 앱 안에서는 파일 내려받기가 되지 않아 공유 창으로 보낸다
+  if (Capacitor.isNativePlatform()) return Share.share({ title: 'PGN', text: g.pgn }).catch(() => {});
   const blob = new Blob([g.pgn], { type: 'application/x-chess-pgn' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
