@@ -16,7 +16,7 @@ export function art(type, color, box = '0 0 64 72') {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}"><defs><clipPath id="${i}">${P[type]}</clipPath></defs><g fill="${a}" stroke="${o}" stroke-width="5" stroke-linejoin="round">${P[type]}</g><g fill="${a}">${P[type]}</g><g clip-path="url(#${i})"><path d="M41 0h30v72H8V60c28 4 36-12 33-60z" fill="${b}"/><g fill="${h}" stroke="${h}" stroke-linecap="round" stroke-width="0">${D[type]}</g></g><g fill="${o}" stroke="${o}" stroke-linecap="round" stroke-width="0">${X[type]}</g></svg>`;
 }
 
-/** 대국 판(chessground)과 잡은 기물에 같은 그림을 쓰도록 CSS로 넣는다 */
+/** 대국 판(board.js)과 잡은 기물에 같은 그림을 쓰도록 CSS로 넣는다 */
 export function installPieces() {
   const names = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
   const st = document.createElement('style');

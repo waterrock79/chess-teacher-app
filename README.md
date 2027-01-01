@@ -1,7 +1,7 @@
 # 체스티처 (오프라인 PWA)
 
 체스 티처와 대국하면서, 내가 잘못 둔 수를 **그 자리에서** 멈추고 왜 나쁜지와 어디에 뒀어야 하는지 알려주는 체스 앱입니다.
-상대는 사람처럼 두는 Maia-3, 코치와 분석은 Stockfish 19(WebAssembly)이며 모두 기기 안에서 실행되어 인터넷이나 서버가 필요 없습니다.
+상대는 사람처럼 두는 Maia-2, 코치와 분석은 akimbo(WebAssembly)이며 모두 기기 안에서 실행되어 인터넷이나 서버가 필요 없습니다.
 
 ## 기능
 - **사람처럼 두는 상대**: ELO 600 ~ 2600 (8단계 + 슬라이더로 50 단위 조절), 백/흑/랜덤
@@ -57,9 +57,12 @@ cd android
 |---|---|
 | `src/main.js` | 화면, 대국 진행, 리뷰, 기록 |
 | `src/coach.js` | 수 등급 판정(승률 하락 기준)과 한국어 설명 규칙 |
-| `src/bots.js` | ELO별 상대 이름과 설명, 예비용 엔진 상대 (예전 대국 이어 두기, Maia를 불러오지 못했을 때) |
-| `src/maia.js`, `public/maia/` | 사람처럼 두는 Maia-3 신경망과 실행기 (CSSLab/maia-platform-frontend 311a373에서 받음) |
-| `src/engine.js` | Stockfish 웹 워커 래퍼 |
+| `src/bots.js` | ELO별 상대 이름과 설명, 예비용 엔진 상대 (예전 대국 이어 두기, 상대를 불러오지 못했을 때) |
+| `src/human.js`, `src/human-moves.js`, `public/human/` | 사람처럼 두는 Maia-2 신경망과 실행기 (라이선스: `public/human/LICENSE.txt`) |
+| `scripts/make-book.mjs` | 초반 수순표 `public/human/book.json` 만들기 (Lichess 공개 대국, CC0) |
+| `src/board.js`, `src/board.css` | 체스판 (자체 제작) |
+| `src/engine.js`, `public/coach/` | 코치 엔진 akimbo 1.0.0과 웹 워커 래퍼 |
+| `engine-src/` | 코치 엔진 소스와 빌드 방법 (`build.sh`, Rust 필요) |
 | `src/review-ui.js`, `src/review.css`, `src/pieces3d.js` | 게임 리뷰 화면, 입체 기물 |
 | `scripts/prepare.mjs` | 엔진 파일 복사, 오프닝 DB 생성 |
 | `scripts/make-icons.py` | `assets/icon-source.webp`로 앱 아이콘 생성 (Pillow 필요) |
@@ -68,4 +71,4 @@ cd android
 판정 기준(내 입장 승률 하락폭): 좋음 < 5% ≤ 부정확 < 10% ≤ 실수 < 20% ≤ 블런더
 
 ## 라이선스
-이 앱은 AGPL-3.0으로 배포합니다 (`LICENSE`). 포함된 것: Maia-3(CSSLab, AGPL-3.0), ONNX Runtime Web(MIT), Stockfish(GPLv3), chessground(GPLv3), chess.js(BSD), 기물 그림 cburnett.
+이 앱은 AGPL-3.0으로 배포합니다 (`LICENSE`). 포함된 것: Maia-2(CSSLab, MIT), maia2-onnx(MIT), Lichess 대국 자료(CC0), ONNX Runtime Web(MIT), akimbo(Jamie Whiting, MIT), chess.js(BSD). 체스판과 기물 그림은 직접 만들었습니다. 전문은 앱의 설정 → 앱 정보에서도 볼 수 있습니다 (`public/licenses/`).

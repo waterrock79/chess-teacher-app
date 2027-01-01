@@ -1,5 +1,5 @@
-import { Chessground } from 'chessground';
-import 'chessground/assets/chessground.base.css';
+import { Board } from './board.js';
+import './board.css';
 import './style.css';
 import './review.css';
 import { Chess } from 'chess.js';
@@ -7,7 +7,7 @@ import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { Engine } from './engine.js';
 import { HUMANS, HUMAN_RANGE, opponent, botMove } from './bots.js';
-import { Maia } from './maia.js';
+import { Human, humanMove } from './human.js';
 import { review, josa, CLASSES, THRESHOLDS, povScore, winPct, fmtScore, moveAccuracy, PIECE_KO, VALUE } from './coach.js';
 import * as store from './storage.js';
 import { sound, moveSound, stopMoveSound, mateSound, stopMateSound, primeAudio, SOUND_TYPES, FX_TYPES } from './sound.js';
@@ -28,25 +28,31 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 let botEngine, coachEngine;
 function engines() {
-  if (!botEngine) { botEngine = new Engine('bot'); coachEngine = new Engine('coach'); }
+  if (!botEngine || botEngine.dead) botEngine = new Engine('bot');
+  if (!coachEngine || coachEngine.dead) coachEngine = new Engine('coach');
 }
 // 사람처럼 두는 상대. 설정 화면에서 미리 불러 두고 앱을 켠 동안 계속 쓴다
-let maia;
+let foe;
 const human = () => {
-  if (!maia) { const m = maia = new Maia(); m.ready.then(() => { m.ok = true; if (S.mode === 'playing' && S.thinking) render(); }, () => {}); }
-  return maia;
+  if (!foe) { const m = foe = new Human(); m.ready.then(() => { m.ok = true; if (S.mode === 'playing' && S.thinking) render(); }, () => {}); }
+  return foe;
 };
 async function foeMove(g, fen) {
   if (g.style === 'human') {
-    try { return await human().move(fen, g.elo); }
-    catch (e) { console.error(e); maia?.worker.terminate(); maia = null; toast('상대를 불러오지 못해 이번 수는 엔진이 둡니다.'); }
+    try { return await humanMove(human(), botEngine, fen, g.elo); }
+    catch (e) { console.error(e); foe?.worker.terminate(); foe = null; toast('상대를 불러오지 못해 이번 수는 엔진이 둡니다.'); }
   }
-  return botMove(botEngine, fen, g.elo);
+  try { return await botMove(botEngine, fen, g.elo); }
+  catch (e) { // 엔진까지 멈췄어도 대국은 이어지게 한다
+    console.error(e);
+    const ms = new Chess(fen).moves({ verbose: true }), m = ms[Math.floor(Math.random() * ms.length)];
+    return m.from + m.to + (m.promotion || '');
+  }
 }
 const clampElo = (elo) => Math.min(HUMAN_RANGE[1], Math.max(HUMAN_RANGE[0], elo));
-const DEPTHS = { fast: 11, normal: 13, deep: 16 };
+const DEPTHS = { fast: 10, normal: 12, deep: 14 };
 const cache = new Map();
-const depthNow = () => DEPTHS[settings.strength] || 13;
+const depthNow = () => DEPTHS[settings.strength] || 12;
 const cacheKey = (fen, past) => `${depthNow()}|${fen}|${past?.moves.join(' ') ?? ''}`;
 /** past: 같은 판이 되풀이된 대국에서만 넘기는 수순 (pastOf) */
 function analyze(fen, past = null) {
@@ -59,7 +65,7 @@ function analyze(fen, past = null) {
       // 다른 요청 때문에 중간에 멈춘 얕은 결과는 캐시하지 않음
       if ((r.lines[0]?.depth ?? 0) < depth && !new Chess(fen).isGameOver()) cache.delete(key);
       updateEvalFrom(fen, r);
-    });
+    }).catch(() => cache.delete(key));   // 실패한 결과를 남겨 두면 다시 시도할 수 없다
     cache.set(key, p);
   }
   return cache.get(key);
@@ -129,19 +135,10 @@ const isUserTurn = () => S.game && new Chess(liveFen()).turn() === S.game.userCo
 installPieces();
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const MOVE_MS = still ? 0 : 390;   // 기물이 들려서 옮겨지는 시간 (style.css의 pc-lift와 같게)
-const cg = Chessground($('#board'), {
-  addPieceZIndex: true,
-  coordinates: true,
+const cg = Board($('#board'), {
   animation: { enabled: !still, duration: MOVE_MS },
-  highlight: { lastMove: true, check: true },
-  movable: { free: false, showDests: true, events: { after: onUserDrop } },
-  premovable: { enabled: false },
-  draggable: { showGhost: true },
-  drawable: { enabled: true, visible: true, brushes: {
-    green: { key: 'g', color: '#58a700', opacity: 1, lineWidth: 11 },
-    red: { key: 'r', color: '#d93a2b', opacity: 1, lineWidth: 11 },
-    blue: { key: 'b', color: '#1583bd', opacity: 1, lineWidth: 11 },
-  } },
+  movable: { events: { after: onUserDrop } },
+  drawable: { brushes: { green: { color: '#58a700' }, red: { color: '#d93a2b' }, blue: { color: '#1583bd' } } },
 });
 // 옮기던 기물이 판에 닿으면 살짝 눌렸다 돌아온다
 if (!still) new MutationObserver((list) => {
@@ -282,27 +279,19 @@ function askPromotion(color, to) {
 }
 
 // ───────────────────────── 대국 진행 ─────────────────────────
+/** 엔진이 실패하면 새로 불러와 한 번만 다시 해 본다 */
+const twice = (job) => job().catch((e) => { console.error(e); return job(); });
+
 async function onUserDrop(orig, dest) {
   const paused = S.paused;
   if (paused?.bestUci.slice(0, 4) === orig + dest) return playInstead(paused.bestUci);
   const chess = new Chess(paused ? paused.fenBefore : liveFen());
   const piece = chess.get(orig);
-  if (piece?.type === 'k' && cg.state.stats.dragged && Math.abs(orig.charCodeAt(0) - dest.charCodeAt(0)) === 2) slideRook(orig, dest);
   let promo;
   if (piece?.type === 'p' && (dest[1] === '8' || dest[1] === '1')) promo = await askPromotion(piece.color, dest);
   const uci = orig + dest + (promo || '');
   if (paused) return S.paused === paused && playInstead(uci);
   playUserMove(uci);
-}
-
-// 왕을 손으로 끌어 캐슬링하면 판이 룩을 바로 옮겨 버린다. 룩을 제자리에 돌려놓고 움직임을 보여준다
-function slideRook(orig, dest) {
-  const right = dest > orig, from = (right ? 'h' : 'a') + orig[1], to = (right ? 'f' : 'd') + orig[1];
-  const rook = cg.state.pieces.get(to);
-  if (still || rook?.role !== 'rook') return;
-  cg.state.pieces.delete(to); cg.state.pieces.set(from, rook);
-  cg.state.dom.redrawNow();
-  cg.setPieces(new Map([[from, undefined], [to, rook]]));
 }
 
 function pushMove(uci) {
@@ -332,10 +321,19 @@ async function playUserMove(uci) {
     S.analyzing = true;
     S.coachMsg = { kind: 'thinking' };
     render();
-    const before = await S.pre;
-    if (token !== S.token) return;
-    const after = chess.isGameOver() ? null : await analyze(rec.fen, pastOf(g));
-    if (token !== S.token) return;
+    const n = g.moves.length;
+    let before, after;
+    try {
+      before = await S.pre.catch(() => analyze(fenBefore, pastOf(g, n - 1)));
+      if (token !== S.token) return;
+      after = chess.isGameOver() ? null : await twice(() => analyze(rec.fen, pastOf(g, n)));
+      if (token !== S.token) return;
+    } catch (e) { // 두 번 모두 실패: 이 수는 코칭 없이 넘어간다
+      if (token !== S.token) return;
+      console.error(e);
+      S.analyzing = false;
+      return continueAnyway({ kind: 'fail' });
+    }
     const isBook = !!(openings && openings[epd(rec.fen)]);
     const rv = review({ fenBefore, uci: rec.uci, before, after, isBook, drawn: chess.isThreefoldRepetition() });
     rv.fenBefore = fenBefore;
@@ -344,6 +342,7 @@ async function playUserMove(uci) {
     if (THRESHOLDS[level]?.includes(rv.cls)) {
       S.paused = rv; S.pausedView = 'mine';
       S.coachMsg = { kind: 'bad', rv };
+      saveCurrent();   // 여기서 앱을 꺼도 이 화면으로 돌아온다
       sound(rv.cls === 'blunder' ? 'blunder' : 'warn', settings.sound);
       render();
       return;   // 다시 두기를 누르거나, 판에서 다른 수를 두거나, 코칭을 끄면 이어진다
@@ -383,6 +382,7 @@ function userTurn() {
   S.hint = 0; S.hintMove = S.hintPick = null;
   // 내 차례가 되면 바로 분석을 시작 (힌트·코칭에 사용)
   S.pre = analyze(liveFen(), pastOf(S.game));
+  S.pre.catch(() => {});
   render();
   armHintTip();
 }
@@ -497,7 +497,7 @@ function undo() {
 
 /** 힌트로 보여줄 수. 이미 나온 판으로 되돌아가는 수면, 거의 같은 값의 다른 수를 찾아 앞으로 나아가게 한다 */
 async function pickHint(g, pre) {
-  const r = await pre;
+  const r = await pre.catch(() => analyze(fens(g).at(-1), pastOf(g)));
   if (!r?.bestmove) return null;
   const fen = fens(g).at(-1), seen = recentEpds(g);
   const times = (m) => { const e = epd(m.after); return seen.filter((x) => x === e).length; };
@@ -515,7 +515,8 @@ async function hint() {
   if (S.mode !== 'playing' || !isUserTurn() || S.paused || S.viewPly != null) return;
   clearTimeout(tipTimer);
   const g = S.game, n = g.moves.length, pick = S.hintPick ??= pickHint(g, S.pre);
-  const r = await pick;
+  let r;
+  try { r = await pick; } catch (e) { console.error(e); if (S.hintPick === pick) { S.hintPick = null; toast('힌트를 찾지 못했어요. 다시 눌러 주세요.'); } return; }
   if (!r || S.game !== g || S.mode !== 'playing' || S.hintPick !== pick || g.moves.length !== n || S.viewPly != null) return;   // 찾는 동안 수를 두었다
   S.hintMove = r.uci;
   S.hint = Math.min(2, S.hint + 1);
@@ -583,7 +584,7 @@ function toPgn(g) {
 }
 
 function saveCurrent() {
-  if (S.mode === 'playing' && S.game) store.saveCurrent({ ...S.game, coach: S.game.coach });
+  if (S.mode === 'playing' && S.game) store.saveCurrent({ ...S.game, paused: S.paused });
 }
 
 function startGame() {
@@ -599,7 +600,7 @@ function startGame() {
   S.mode = 'playing';
   S.viewPly = null; S.paused = null; S.flipped = false; S.rev = null;
   S.coachMsg = { kind: 'start' };
-  coachEngine.analyze(S.game.startFen, { depth: 1, newGame: true });
+  coachEngine.analyze(S.game.startFen, { depth: 1, newGame: true }).catch(() => {});
   saveCurrent();
   if (S.game.userColor === 'w') userTurn(); else { render(); botTurn(); }
 }
@@ -617,7 +618,14 @@ async function startReview(g) {
   const repeated = chessAt(g).isThreefoldRepetition();   // 마지막 수로 3회 반복 무승부
   for (let i = 0; i < fs.length; i++) {
     const over = new Chess(fs[i]).isGameOver() || (repeated && i === fs.length - 1);
-    results.push(over ? null : await analyze(fs[i], pastOf(g, i)));
+    try { results.push(over ? null : await twice(() => analyze(fs[i], pastOf(g, i)))); }
+    catch (e) {
+      console.error(e);
+      if (token !== S.token) return;
+      S.mode = 'over'; S.rev = null; S.viewPly = null;
+      toast('분석을 하지 못했어요. 게임 리뷰를 다시 눌러 주세요.');
+      return render();
+    }
     if (token !== S.token) return;
     S.rev.progress = i + 1;
     renderReview();
@@ -743,7 +751,7 @@ function renderBars(chess, ply = 0) {
     const turn = S.mode === 'playing' && chess.turn() === color;
     el.innerHTML = `<div class="avatar ${i.me ? 'me' : 'foe'}">${i.me ? me() : COACH}</div>
       <div class="pinfo"><div class="pname">${esc(i.name)} <span class="elo">${esc(i.sub)}</span>
-      ${i.bot && S.thinking && turn ? `<span class="thinking">${g.style === 'human' && !maia?.ok ? '준비 중' : '생각 중'}<i>.</i><i>.</i><i>.</i></span>` : ''}</div>
+      ${i.bot && S.thinking && turn ? `<span class="thinking">${g.style === 'human' && !foe?.ok ? '준비 중' : '생각 중'}<i>.</i><i>.</i><i>.</i></span>` : ''}</div>
       <div class="captured cg-wrap">${capturedHtml(chess, color, count)}</div></div>
       ${g ? `<div class="score m-only" aria-label="획득한 기물 점수 ${pt}점">획득 <b>${pt}점</b></div>` : ''}
       <div class="side-dot ${color === 'w' ? 'w' : 'b'} ${turn ? 'on' : ''}"></div>`;
@@ -783,6 +791,7 @@ function coachCardHtml() {
     : '코치 없이 대국합니다. 끝난 뒤 게임 리뷰로 확인해 보세요.'}</p></div></div>`;
   if (m.kind === 'off') return `<div class="coach"><div class="coach-ava">${COACH}</div><div class="coach-body coach-row"><p>코칭을 껐어요. 이제 멈추지 않고 진행합니다.</p><button class="btn sm" data-act="coachOn">다시 켜기</button></div></div>`;
   if (m.kind === 'on') return `<div class="coach"><div class="coach-ava">${COACH}</div><div class="coach-body"><p>코칭을 다시 켰어요. 다음 수부터 알려드릴게요.</p></div></div>`;
+  if (m.kind === 'fail') return `<div class="coach"><div class="coach-ava">${COACH}</div><div class="coach-body"><p>이번 수는 코치가 확인하지 못했어요. 대국은 그대로 이어집니다.</p></div></div>`;
   if (m.kind === 'retry') return `<div class="coach"><div class="coach-ava">${COACH}</div><div class="coach-body"><p>좋아요, 다시 생각해 보세요. 막히면 <b>힌트</b>를 눌러보세요.</p></div></div>`;
   if (m.kind === 'hint') return `<div class="coach"><div class="coach-ava">💡</div><div class="coach-body"><p>${esc(m.text)}</p></div></div>`;
   if (m.kind === 'ok') {
@@ -890,6 +899,28 @@ function renderHistory() {
     }).join('')}</div></div>`;
 }
 
+const PRIVACY_URL = 'https://waterrock79.github.io/chessteacher-privacy.html';   // Play Console에 등록한 주소와 같아야 한다
+const SOURCE_URL = 'https://github.com/waterrock79/chess-teacher-app';
+const LICENSES = [
+  // 이름, 라이선스, 전문 파일
+  ['체스티처', 'GNU AGPL 3.0', 'licenses/agpl-3.0.txt'],
+  ['Maia-2 · maia2-onnx · ONNX Runtime Web', 'MIT', 'human/LICENSE.txt'],
+  ['akimbo (코치 엔진)', 'MIT', 'coach/LICENSE.txt'],
+  ['chess.js', 'BSD 2-Clause', 'licenses/chess.js.txt'],
+  ['chess-openings', 'WTFPL', 'licenses/chess-openings.txt'],
+  ['Capacitor', 'MIT', 'licenses/capacitor.txt'],
+  ['AndroidX', 'Apache 2.0', 'licenses/apache-2.0.txt'],
+];
+const licenseHtml = (list) => list.map(([name, kind, file]) => `<details class="lic" data-file="${file}"><summary><b>${name}</b> <span class="muted">${kind}</span></summary><pre>불러오는 중…</pre></details>`).join('');
+// 펼칠 때 전문을 읽어 온다 (toggle은 위로 전달되지 않아 capture로 받는다)
+document.addEventListener('toggle', async (e) => {
+  const d = e.target;
+  if (!d.matches?.('details.lic') || !d.open || d.dataset.ok) return;
+  const pre = $('pre', d);
+  try { const r = await fetch(d.dataset.file); if (!r.ok) throw new Error(r.status); pre.textContent = await r.text(); d.dataset.ok = 1; }
+  catch { pre.textContent = '전문을 불러오지 못했습니다. 접었다가 다시 펼쳐 주세요.'; }
+}, true);
+
 function renderSettings() {
   const el = $('#view-settings'), top = el.scrollTop, wTop = window.scrollY;
   const opt = (name, val, label) => `<label class="radio"><input type="radio" name="${name}" value="${val}" ${settings[name] === val ? 'checked' : ''}/> ${label}</label>`;
@@ -902,7 +933,7 @@ function renderSettings() {
       ${opt('feedback', 'off', '끄기 (리뷰에서만 확인)')}</section>
     <section class="setgroup"><h3>분석 정확도</h3>
       <p class="muted small">높을수록 판정이 정확하지만 휴대폰에서는 느릴 수 있습니다.</p>
-      ${opt('strength', 'fast', '빠름 (깊이 11)')}${opt('strength', 'normal', '보통 (깊이 13)')}${opt('strength', 'deep', '정확 (깊이 16)')}</section>
+      ${opt('strength', 'fast', '빠름 (깊이 10)')}${opt('strength', 'normal', '보통 (깊이 12)')}${opt('strength', 'deep', '정확 (깊이 14)')}</section>
     <section class="setgroup"><h3>체스 두는 소리</h3>
       <p class="muted small">누르면 이동, 잡기, 체크 소리를 차례로 들려줍니다.</p>
       <div class="snd-list">${[...SOUND_TYPES, ['off', '소리 끔', '기물을 움직여도 소리가 나지 않아요']].map(([k, name, desc]) => {
@@ -929,7 +960,15 @@ function renderSettings() {
       </table></section>
     <section class="setgroup"><h3>데이터</h3>
       <button class="btn danger sm" data-act="wipe">모든 대국 기록 삭제</button></section>
-    <p class="muted small">상대: Maia-3 (CSSLab, AGPL-3.0) · 코치와 분석: Stockfish 19 (GPLv3) · 설명 음성: AI 합성 음성 (Supertonic 3) · 모든 분석은 이 기기 안에서 오프라인으로 실행됩니다. · <a href="https://github.com/waterrock79/chess-teacher-app" target="_blank" rel="noopener">소스 코드 (AGPL-3.0)</a></p>
+    <section class="setgroup about"><h3>앱 정보</h3>
+      <p><a href="${PRIVACY_URL}" target="_blank" rel="noopener">개인정보처리방침</a></p>
+      <p><a href="${SOURCE_URL}" target="_blank" rel="noopener">소스 코드</a></p>
+      <h4>라이선스</h4>
+      <p class="small">체스티처 Copyright © 2026–2027 waterrock79<br>이 앱은 자유 소프트웨어이며, GNU AGPL 버전 3에 따라 사용하고 고치고 다시 배포할 수 있습니다. 어떠한 보증도 하지 않습니다.</p>
+      ${licenseHtml(LICENSES.slice(0, 1))}
+      <p class="muted small">함께 쓰인 것 (누르면 전문을 볼 수 있습니다)</p>
+      ${licenseHtml(LICENSES.slice(1))}
+      <p class="muted small">설명 음성: AI 합성 음성 (Supertonic 3) · 초반 수순 자료: Lichess 공개 대국 (CC0) · 모든 분석은 이 기기 안에서 오프라인으로 실행됩니다.</p></section>
   </div>`;
   el.scrollTop = top; window.scrollTo(0, wTop);
 }
@@ -1113,8 +1152,23 @@ function resumeGame() {
   S.mode = 'playing'; S.viewPly = null; S.paused = null; S.rev = null;
   S.coachMsg = null;
   current = null;
+  const { paused } = cur, last = cur.moves.at(-1);
+  delete cur.paused;
+  // 코치가 실수를 알려 멈춘 채로 꺼졌으면 그 화면부터 다시 보여준다
+  if (paused && last?.uci === paused.uci && last.fenBefore === paused.fenBefore) {
+    S.paused = paused; S.pausedView = 'mine'; S.coachMsg = { kind: 'bad', rv: paused };
+    saveCurrent();
+    return render();
+  }
   store.clearCurrent();
   saveCurrent();
+  // 코치가 살펴보는 도중에 꺼졌으면 그 수부터 다시 살펴본다
+  if (cur.coach && settings.feedback !== 'off' && last?.color === cur.userColor && !last.rv && !isUserTurn()) {
+    cur.moves.pop();
+    S.pre = analyze(liveFen(), pastOf(cur));
+    S.pre.catch(() => {});
+    return playUserMove(last.uci);
+  }
   if (chessAt(cur).isGameOver()) return endGame();
   if (isUserTurn()) userTurn(); else { render(); botTurn(); }
 }

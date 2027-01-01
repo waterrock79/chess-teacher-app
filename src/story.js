@@ -29,7 +29,7 @@ export function easyStory(rv, retry = true) {   // retry: 바로 다시 둘 수 
   const next = (...lines) => add(lines, fenAfter, mine, reply ? [arrow(reply.uci, 'red')] : []);
   const cap = why?.cap;                       // 상대가 내 기물을 잡는 수
   const taking = (...lines) => {
-    const prev = after[after.indexOf(cap) - 1];
+    const prev = after[after.findIndex((s) => s.fen === cap.fen) - 1];
     add(lines, prev?.fen ?? fenAfter, prev ? [prev.move.from, prev.move.to] : mine, [arrow(cap.uci, 'red')]);
   };
   const start = new Chess(fenBefore);

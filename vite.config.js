@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => ({
     VitePWA({
       disable: mode === 'android',
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*.png', 'engine/*', 'openings.json'],
+      includeAssets: ['icons/*.png', 'openings.json'],
       manifest: {
         name: '체스티처',
         short_name: '체스티처',
@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => ({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,json,wasm,bin,onnx,mjs}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,json,wasm,bin,onnx,mjs,txt}'],
         maximumFileSizeToCacheInBytes: 50 * 1024 * 1024,
       },
     }),

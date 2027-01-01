@@ -1,15 +1,11 @@
 // 코치 설명 검증: node scripts/test-coach.mjs
-import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import '../public/coach/core.js';
 import { review } from '../src/coach.js';
 import { easyStory } from '../src/story.js';
-const require = createRequire(import.meta.url);
 
 const listeners = new Set();
-const sf = await new Promise((res) => {
-  const e = require('stockfish')('lite-single', (line) => { for (const f of [...listeners]) f(line); });
-  setTimeout(() => res(e), 50);
-});
-const send = (c) => sf.processCommand(c);
+const send = await createAkimbo(readFileSync(new URL('../public/coach/akimbo.wasm', import.meta.url)), (line) => { for (const f of [...listeners]) f(line); });
 const wait = (pred) => new Promise((r) => { const f = (l) => { if (pred(l)) { listeners.delete(f); r(l); } }; listeners.add(f); });
 
 async function analyze(fen, depth = 14) {
@@ -39,6 +35,7 @@ const cases = [
   ['킹 이동(캐슬링 권리)', 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', 'e1e2'],
   ['보호 해제', 'rnbqkb1r/pppp1ppp/5n2/4p3/3PP3/2N5/PPP2PPP/R1BQKBNR w KQkq - 1 3', 'c3b5'],
   ['교환 손해', 'rnbqkb1r/ppp1pppp/5n2/3p4/8/2N2N2/PPPPPPPP/R1BQKB1R w KQkq - 0 3', 'c3d5'],
+  ['비싼 기물에 잡히는 손해', 'rnb1k1nr/ppp2ppp/4p3/3q4/1b1P4/2N5/PPP2PPP/R1BQKBNR w KQkq - 0 5', 'f1b5'],
   ['퀸 교환 손해', 'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5Q2/PPPP1PPP/RNB1KBNR w KQkq - 0 3', 'f3f6'],
   ['메이트 놓침', 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5e2'],
   ['초반 퀸', 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 'd1g4'],

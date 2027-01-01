@@ -250,7 +250,8 @@ function explain({ fenBefore, fenAfter, played, me, opp, before, after, sBefore,
           R.push(`방금 ${josa(played.to, '으로', '로')} 옮긴 ${josa(pieceKo, '이', '가')} 아무 보호도 받지 못합니다. 상대가 ${josa(firstCap.san, '으로', '로')} 공짜로 잡을 수 있습니다.`);
         } else {
           because('trade', loss);
-          R.push(`${played.to}의 ${josa(pieceKo, '은', '는')} 보호받고 있지만, 상대가 더 싼 ${josa(byKo, '으로', '로')} 잡으면(${firstCap.san}) 교환에서 손해를 봅니다.`);
+          const cheap = firstCap.move.piece !== 'k' && VALUE[firstCap.move.piece] < VALUE[firstCap.captured];
+          R.push(`${played.to}의 ${josa(pieceKo, '은', '는')} 보호받고 있지만, 상대가 ${cheap ? '더 싼 ' : ''}${josa(byKo, '으로', '로')} 잡으면(${firstCap.san}) ${cheap ? '교환에서 손해를 봅니다' : '서로 주고받는 동안 내가 더 많이 잃습니다'}.`);
         }
       } else if (fork.length >= 2) {
         because('fork', { ...loss, targets: fork });

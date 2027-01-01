@@ -25,3 +25,16 @@ full.resize((512, 512), Image.LANCZOS).save(out / 'teacher-maskable-512.png')
 full.convert('RGB').resize((180, 180), Image.LANCZOS).save(out / 'apple-touch-icon.png')
 # 상대·코치 얼굴
 crop(src, 618, 268, 140).resize((192, 192), Image.LANCZOS).save(out / 'coach.png')
+# 안드로이드 앱 아이콘 앞그림: 108dp 가운데 72dp만 보이므로 둥근 틀과 이름표가 모두 그 안에 들게 여백을 둔다
+res = root / 'android/app/src/main/res'
+for name, n in (('mdpi', 108), ('hdpi', 162), ('xhdpi', 216), ('xxhdpi', 324), ('xxxhdpi', 432)):
+    d = res / f'mipmap-{name}'
+    if not d.is_dir(): continue
+    crop(art, 512, 521, 665).resize((n, n), Image.LANCZOS).save(d / 'ic_launcher_foreground.png')
+    # 안드로이드 7용: 모양이 이미 정해진 그림
+    old = n * 4 // 9
+    icon.resize((old, old), Image.LANCZOS).save(d / 'ic_launcher.png')
+    disc = Image.new('L', (old * 4, old * 4)); ImageDraw.Draw(disc).ellipse([0, 0, old * 4 - 1, old * 4 - 1], fill=255)
+    rnd = Image.new('RGBA', src.size, (0x17, 0x40, 0x59, 255)); rnd.alpha_composite(art)
+    rnd = crop(rnd, 512, 521, 443).resize((old, old), Image.LANCZOS); rnd.putalpha(disc.resize((old, old), Image.LANCZOS))
+    rnd.save(d / 'ic_launcher_round.png')

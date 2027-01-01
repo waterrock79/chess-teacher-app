@@ -1,7 +1,7 @@
 // ELO 등급별 상대
 import { Chess } from 'chess.js';
 
-// 사람처럼 두는 상대 (Maia-3, src/maia.js)
+// 사람처럼 두는 상대 (Maia-2, src/human.js)
 export const HUMAN_RANGE = [600, 2600];
 export const HUMANS = [
   { elo: 600,  name: '첫걸음',     desc: '이제 막 두기 시작한 사람. 공짜 기물을 자주 놓칩니다.' },
@@ -18,7 +18,7 @@ export function opponent(elo) {
   return best.elo === elo ? best : { elo, name: `사람 ${elo}`, desc: `실력은 ${best.name}(${best.elo}) 정도입니다.` };
 }
 
-// 1320 미만은 Stockfish 자체 제한이 없으므로, 다중 후보 중 확률적으로 약한 수를 고른다
+// 여러 후보 가운데 확률적으로 약한 수를 골라 실력을 낮춘다
 const LOW = [
   // elo, 깊이, 최선수 확률, 무작위수 확률, 허용 손실(cp)
   [400, 1, 0.30, 0.20, Infinity],
@@ -27,6 +27,9 @@ const LOW = [
   [1000, 4, 0.60, 0.025, 300],
   [1200, 6, 0.70, 0.01, 200],
   [1320, 8, 0.80, 0.0, 120],
+  [1600, 9, 0.88, 0.0, 90],
+  [2000, 10, 0.95, 0.0, 60],
+  [2600, 12, 1, 0.0, 30],
 ];
 
 function lerpLow(elo) {
@@ -37,23 +40,15 @@ function lerpLow(elo) {
       return { depth: Math.round(a[1] + (b[1] - a[1]) * t), pBest: a[2] + (b[2] - a[2]) * t, pRandom: a[3] + (b[3] - a[3]) * t, maxLoss: t < 0.5 ? a[4] : b[4] };
     }
   }
-  return { depth: 8, pBest: 0.8, pRandom: 0, maxLoss: 120 };
+  return { depth: 12, pBest: 1, pRandom: 0, maxLoss: 30 };
 }
 
 const toCp = (l) => (l.mate != null ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp);
 
-/** 엔진이 둘 수(uci). 예전에 엔진과 두던 대국을 이어 둘 때와 Maia를 불러오지 못했을 때만 쓴다 */
+/** 엔진이 둘 수(uci). 예전에 엔진과 두던 대국을 이어 둘 때와 상대를 불러오지 못했을 때만 쓴다 */
 export async function botMove(engine, fen, elo) {
   await engine.ready;
-  const { min, max } = engine.eloRange;
-  if (elo >= min) {
-    const unlimited = elo >= Math.min(3000, max);
-    await engine.setOptions({ UCI_LimitStrength: unlimited ? 'false' : 'true', ...(unlimited ? {} : { UCI_Elo: Math.min(elo, max) }) });
-    const movetime = unlimited ? 1500 : 300 + Math.round((elo - min) / 3);
-    const r = await engine.analyze(fen, { movetime, depth: null, multipv: 1 });
-    return r.bestmove;
-  }
-  await engine.setOptions({ UCI_LimitStrength: 'false' });
+  if (elo > 2600) return (await engine.analyze(fen, { movetime: elo >= 3000 ? 1500 : 500, depth: null, multipv: 1 })).bestmove;
   const cfg = lerpLow(elo);
   const legal = new Chess(fen).moves({ verbose: true });
   if (Math.random() < cfg.pRandom) {
